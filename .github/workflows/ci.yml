@@ -1,0 +1,21 @@
+name: CI — Rust Backtester & Binance Bridge
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --verbose
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo doc --no-deps
+      - run: python3 -m py_compile scripts/binance_bridge.py

@@ -1,0 +1,16 @@
+[package]
+name = "quant-rs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Fast, zero-dependency #![forbid(unsafe_code)] Rust Strategy -> Trigger -> Action backtesting engine with Binance fees, slippage, hard stop-losses, and GRPO/LoRA trajectory export."
+repository = "https://github.com/meerlinconrad-ops/quant-rs"
+keywords = ["trading", "backtesting", "crypto", "binance", "rust"]
+categories = ["finance", "command-line-utilities"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

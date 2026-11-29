@@ -1,0 +1,6 @@
+/target
+.env
+data/*.csv
+data/*.jsonl
+.DS_Store
+*.log

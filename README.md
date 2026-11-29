@@ -24,7 +24,11 @@ python3 scripts/binance_bridge.py fetch-candles --symbol BTCUSDT --interval 1h -
 # 2. Run deterministic Rust backtest + export GRPO/LoRA trajectories
 cargo run --release -- --csv data/btcusdt_1h.csv --fast 12 --slow 26 --stop-loss 0.03 --export-trajectories data/trajectories.jsonl
 
-# 3. Optional: Connect Binance Spot Testnet (put keys in local `.env` — never commit!)
+# 3. Run Zero-Risk Live Paper Trader (virtual $10,000 portfolio on live BTC/ETH/SOL 4h candles, no API key needed)
+python3 scripts/paper_trader.py step
+python3 scripts/paper_trader.py status
+
+# 4. Optional: Connect Binance Spot Testnet (put keys in local `.env` — never commit!)
 cp .env.example .env
 python3 scripts/binance_bridge.py testnet-account
 ```

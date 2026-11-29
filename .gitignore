@@ -2,6 +2,7 @@
 .env
 data/*.csv
 data/*.jsonl
+data/paper_portfolio.json
 __pycache__/
 *.pyc
 .DS_Store

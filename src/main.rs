@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use quant_rs::{
-    load_candles_csv, run_backtest, write_trajectories_jsonl, EmaRsiTrigger, Regime, RiskConfig,
-    Trigger,
+    load_candles_csv, run_backtest, run_walk_forward, write_trajectories_jsonl, EmaRsiTrigger,
+    Regime, RiskConfig, Trigger,
 };
 
 fn main() -> ExitCode {
@@ -17,11 +17,13 @@ fn main() -> ExitCode {
     let mut slow: usize = 26;
     let mut stop_loss_pct: f64 = 0.03;
     let mut regime = Regime::Bullish;
+    let mut walk_forward = false;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--csv" => csv_path = args.next().map(PathBuf::from),
             "--export-trajectories" => export_path = args.next().map(PathBuf::from),
+            "--walk-forward" => walk_forward = true,
             "--fast" => {
                 if let Some(v) = args.next().and_then(|s| s.parse().ok()) {
                     fast = v;
@@ -73,6 +75,43 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+
+    if walk_forward {
+        match run_walk_forward(&candles, RiskConfig::default()) {
+            Some(wf) => {
+                println!("=== quant-rs Walk-Forward Optimization (70% Train / 30% Unseen OOS) ===");
+                println!(
+                    "Best Params:    EMA {}/{} + Macro EMA{} | Stop-Loss {:.0}%",
+                    wf.best_fast,
+                    wf.best_slow,
+                    wf.best_macro,
+                    wf.best_stop_loss * 100.0
+                );
+                println!(
+                    "Train (70%):    Return {:+.2}% | MaxDD -{:.2}% | Sharpe {:.2} | Trades {} (WR {:.1}%)",
+                    wf.train_report.total_return_pct,
+                    wf.train_report.max_drawdown_pct,
+                    wf.train_report.sharpe_ratio,
+                    wf.train_report.total_trades,
+                    wf.train_report.win_rate_pct
+                );
+                println!(
+                    "OOS Test (30%): Return {:+.2}% | MaxDD -{:.2}% | Sharpe {:.2} | Trades {} (WR {:.1}%)",
+                    wf.test_report.total_return_pct,
+                    wf.test_report.max_drawdown_pct,
+                    wf.test_report.sharpe_ratio,
+                    wf.test_report.total_trades,
+                    wf.test_report.win_rate_pct
+                );
+                println!("Buy & Hold OOS: {:+.2}%", wf.buy_and_hold_test_pct);
+                return ExitCode::SUCCESS;
+            }
+            None => {
+                eprintln!("Need at least 250 bars for walk-forward optimization.");
+                return ExitCode::from(1);
+            }
+        }
+    }
 
     let mut trigger = EmaRsiTrigger::new(fast, slow);
     let cfg = RiskConfig {

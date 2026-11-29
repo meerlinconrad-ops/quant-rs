@@ -246,6 +246,209 @@ impl Trigger for EmaRsiTrigger {
     }
 }
 
+/// Trend-filtered EMA Crossover + RSI Trigger (uses slow macro EMA200 regime filter
+/// to stay in cash during bear/downtrend regimes, eliminating chop losses).
+pub struct TrendFilteredTrigger {
+    fast_period: usize,
+    slow_period: usize,
+    macro_period: usize,
+    fast_ema: Option<f64>,
+    slow_ema: Option<f64>,
+    macro_ema: Option<f64>,
+    prev_close: Option<f64>,
+    avg_gain: f64,
+    avg_loss: f64,
+    bars_seen: usize,
+}
+
+impl TrendFilteredTrigger {
+    /// Creates a trend-filtered trigger with macro regime EMA (e.g. 100 or 200 bars).
+    pub fn new(fast_period: usize, slow_period: usize, macro_period: usize) -> Self {
+        Self {
+            fast_period: fast_period.max(2),
+            slow_period: slow_period.max(fast_period + 1),
+            macro_period: macro_period.max(slow_period + 1),
+            fast_ema: None,
+            slow_ema: None,
+            macro_ema: None,
+            prev_close: None,
+            avg_gain: 0.0,
+            avg_loss: 0.0,
+            bars_seen: 0,
+        }
+    }
+
+    fn update_ema(prev: Option<f64>, price: f64, period: usize) -> f64 {
+        let k = 2.0 / (period as f64 + 1.0);
+        match prev {
+            Some(p) => price * k + p * (1.0 - k),
+            None => price,
+        }
+    }
+
+    fn rsi(&self) -> f64 {
+        if self.avg_loss == 0.0 {
+            return if self.avg_gain > 0.0 { 100.0 } else { 50.0 };
+        }
+        let rs = self.avg_gain / self.avg_loss;
+        100.0 - (100.0 / (1.0 + rs))
+    }
+}
+
+impl Trigger for TrendFilteredTrigger {
+    fn name(&self) -> &'static str {
+        "Macro-Trend Filtered EMA + RSI"
+    }
+
+    fn on_candle(&mut self, candle: &Candle, in_position: bool, regime: Regime) -> Action {
+        self.bars_seen += 1;
+        let fast = Self::update_ema(self.fast_ema, candle.close, self.fast_period);
+        let slow = Self::update_ema(self.slow_ema, candle.close, self.slow_period);
+        let macro_e = Self::update_ema(self.macro_ema, candle.close, self.macro_period);
+        self.fast_ema = Some(fast);
+        self.slow_ema = Some(slow);
+        self.macro_ema = Some(macro_e);
+
+        if let Some(prev) = self.prev_close {
+            let delta = candle.close - prev;
+            let gain = delta.max(0.0);
+            let loss = (-delta).max(0.0);
+            self.avg_gain = (self.avg_gain * 13.0 + gain) / 14.0;
+            self.avg_loss = (self.avg_loss * 13.0 + loss) / 14.0;
+        }
+        self.prev_close = Some(candle.close);
+
+        if self.bars_seen < self.macro_period {
+            return Action::Hold;
+        }
+        if regime == Regime::RiskOff {
+            return if in_position { Action::SellAll } else { Action::Hold };
+        }
+
+        let bull_macro = candle.close > macro_e;
+        let rsi = self.rsi();
+
+        if !in_position && bull_macro && fast > slow && (45.0..=70.0).contains(&rsi) {
+            let fraction = match regime {
+                Regime::Bullish => 0.95,
+                Regime::Neutral => 0.50,
+                Regime::RiskOff => 0.0,
+            };
+            Action::Buy { fraction }
+        } else if in_position && (fast < slow || !bull_macro) {
+            Action::SellAll
+        } else {
+            Action::Hold
+        }
+    }
+
+    fn state_summary(&self, candle: &Candle) -> String {
+        let fast = self.fast_ema.unwrap_or(candle.close);
+        let slow = self.slow_ema.unwrap_or(candle.close);
+        let macro_e = self.macro_ema.unwrap_or(candle.close);
+        let macro_dist = if macro_e > 0.0 {
+            ((candle.close - macro_e) / macro_e) * 100.0
+        } else {
+            0.0
+        };
+        format!(
+            "close={:.2}, ema_fast={:.2}, ema_slow={:.2}, macro_dist={:+.2}%, rsi14={:.1}",
+            candle.close,
+            fast,
+            slow,
+            macro_dist,
+            self.rsi()
+        )
+    }
+}
+
+/// Walk-Forward optimization result (strictly time-split: 70% train, 30% unseen test).
+#[derive(Debug, Clone, Copy)]
+pub struct WalkForwardResult {
+    /// Best fast EMA period selected on train split.
+    pub best_fast: usize,
+    /// Best slow EMA period selected on train split.
+    pub best_slow: usize,
+    /// Best macro trend EMA period selected on train split.
+    pub best_macro: usize,
+    /// Best hard stop-loss selected on train split.
+    pub best_stop_loss: f64,
+    /// In-sample (70%) backtest report.
+    pub train_report: BacktestReport,
+    /// Out-of-sample (unseen 30%) backtest report.
+    pub test_report: BacktestReport,
+    /// Buy-and-Hold return % over the same unseen 30% test window.
+    pub buy_and_hold_test_pct: f64,
+}
+
+/// Runs a strict time-split Walk-Forward parameter sweep (70% train / 30% unseen OOS test).
+pub fn run_walk_forward(candles: &[Candle], base_cfg: RiskConfig) -> Option<WalkForwardResult> {
+    if candles.len() < 250 {
+        return None;
+    }
+    let split = (candles.len() * 70) / 100;
+    let train = &candles[..split];
+    let test = &candles[split..];
+
+    let fast_grid = [8usize, 12, 20];
+    let slow_grid = [21usize, 34, 50];
+    let macro_grid = [80usize, 120, 200];
+    let sl_grid = [0.03f64, 0.05, 0.08];
+
+    let mut best: Option<(usize, usize, usize, f64, BacktestReport)> = None;
+
+    for &fast in &fast_grid {
+        for &slow in &slow_grid {
+            if fast >= slow {
+                continue;
+            }
+            for &macro_p in &macro_grid {
+                if slow >= macro_p {
+                    continue;
+                }
+                for &sl in &sl_grid {
+                    let mut trig = TrendFilteredTrigger::new(fast, slow, macro_p);
+                    let cfg = RiskConfig {
+                        stop_loss_pct: sl,
+                        ..base_cfg
+                    };
+                    let (rep, _) = run_backtest(train, &mut trig, cfg, Regime::Bullish);
+                    let score = rep.sharpe_ratio;
+                    let is_better = match best {
+                        None => true,
+                        Some((_, _, _, _, prev)) => score > prev.sharpe_ratio,
+                    };
+                    if is_better {
+                        best = Some((fast, slow, macro_p, sl, rep));
+                    }
+                }
+            }
+        }
+    }
+
+    let (best_fast, best_slow, best_macro, best_stop_loss, train_report) = best?;
+    let mut oos_trig = TrendFilteredTrigger::new(best_fast, best_slow, best_macro);
+    let oos_cfg = RiskConfig {
+        stop_loss_pct: best_stop_loss,
+        ..base_cfg
+    };
+    let (test_report, _) = run_backtest(test, &mut oos_trig, oos_cfg, Regime::Bullish);
+
+    let bh_start = test.first()?.close;
+    let bh_end = test.last()?.close;
+    let buy_and_hold_test_pct = ((bh_end - bh_start) / bh_start) * 100.0;
+
+    Some(WalkForwardResult {
+        best_fast,
+        best_slow,
+        best_macro,
+        best_stop_loss,
+        train_report,
+        test_report,
+        buy_and_hold_test_pct,
+    })
+}
+
 /// Runs a deterministic backtest over `candles` with `trigger`, `cfg`, and `regime`.
 pub fn run_backtest<T: Trigger>(
     candles: &[Candle],

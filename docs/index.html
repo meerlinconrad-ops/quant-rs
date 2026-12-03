@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>quant-rs — Live Rust WebAssembly Quantitative Backtester</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #121826;
+      --border: #1f293d;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    header { margin-bottom: 1.75rem; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--accent);
+    }
+    h1 { margin: 0 0 0.55rem; font-size: clamp(1.7rem, 3.5vw, 2.35rem); letter-spacing: -0.02em; }
+    .sub { color: var(--muted); max-width: 76ch; margin: 0; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .card h2 { margin: 0 0 0.85rem; font-size: 1.05rem; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .presets { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+    button, select, input {
+      background: #1a2335;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.48rem 0.75rem;
+      font-size: 0.85rem;
+    }
+    button, select { cursor: pointer; }
+    button:hover, select:hover { border-color: var(--accent); background: #212d44; }
+    button.primary { background: var(--accent); color: #06101c; border-color: var(--accent); font-weight: 600; }
+    button.active-preset { border-color: var(--accent); color: var(--accent); background: #162235; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 0.75rem; margin-bottom: 0.85rem; }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 0.25rem; }
+    input[type="number"], select { width: 100%; font-family: var(--mono); }
+    textarea {
+      width: 100%;
+      background: #090d14;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      min-height: 92px;
+      resize: vertical;
+    }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem; }
+    .kpi {
+      background: #090d14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+    }
+    .kpi-label { font-size: 0.75rem; color: var(--muted); }
+    .kpi-val { font-family: var(--mono); font-size: 1.15rem; font-weight: 700; margin-top: 0.15rem; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    .chart-wrap {
+      background: #090d14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+    }
+    .legend { display: flex; gap: 1.25rem; font-family: var(--mono); font-size: 0.8rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 0.35rem; }
+    pre.jsonl {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      background: #090d14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem;
+      overflow-x: auto;
+      max-height: 260px;
+      margin: 0;
+      white-space: pre;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 2rem; color: var(--muted); font-size: 0.85rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="badge-row">
+        <span class="badge">Rust #![forbid(unsafe_code)]</span>
+        <span class="badge">0 External Crates</span>
+        <span class="badge">Strategy → Trigger → Action</span>
+        <span class="badge" id="wasm-status">Loading quant_rs.wasm…</span>
+      </div>
+      <h1>quant-rs — Live WebAssembly Crypto Backtester</h1>
+      <p class="sub">
+        Run the deterministic Rust backtesting engine directly in your browser (Binance taker fees,
+        slippage, intrabar hard stop-losses, local-LLM regime gating, and GRPO/LoRA trajectory export).
+      </p>
+    </header>
+
+    <div class="card">
+      <h2>1. Market Regime Dataset &amp; Risk Parameters</h2>
+      <div class="presets">
+        <button class="active-preset" data-dataset="bull">📈 Bull Trend + Pullbacks (360h)</button>
+        <button data-dataset="crash">💣 Flash Crash + Stop-Loss Stress (360h)</button>
+        <button data-dataset="chop">〰️ Choppy Sideways Range (360h)</button>
+      </div>
+
+      <div class="controls">
+        <div>
+          <label for="strategy">Trigger Strategy</label>
+          <select id="strategy">
+            <option value="1">TrendFilteredTrigger (EMA + Macro)</option>
+            <option value="0">EmaRsiTrigger (EMA + RSI)</option>
+          </select>
+        </div>
+        <div>
+          <label for="regime">Local-LLM Macro Regime</label>
+          <select id="regime">
+            <option value="0">Bullish (100% size)</option>
+            <option value="1">Neutral (50% size)</option>
+            <option value="2">RiskOff (cash only)</option>
+          </select>
+        </div>
+        <div>
+          <label for="fast">Fast EMA</label>
+          <input id="fast" type="number" min="2" max="50" value="9" />
+        </div>
+        <div>
+          <label for="slow">Slow EMA</label>
+          <input id="slow" type="number" min="5" max="150" value="21" />
+        </div>
+        <div>
+          <label for="macro">Macro EMA</label>
+          <input id="macro" type="number" min="25" max="250" value="60" />
+        </div>
+        <div>
+          <label for="stoploss">Hard Stop-Loss (%)</label>
+          <input id="stoploss" type="number" min="0.5" max="25" step="0.5" value="3.0" />
+        </div>
+        <div>
+          <label for="fee">Binance Fee (bps)</label>
+          <input id="fee" type="number" min="0" max="50" step="1" value="10" />
+        </div>
+        <div>
+          <label for="slip">Slippage (bps)</label>
+          <input id="slip" type="number" min="0" max="50" step="1" value="5" />
+        </div>
+      </div>
+
+      <details>
+        <summary style="cursor: pointer; font-size: 0.84rem; color: var(--muted); margin-bottom: 0.5rem;">
+          Inspect or paste custom OHLCV CSV (<code>open_time_ms,open,high,low,close,volume</code>)
+        </summary>
+        <textarea id="csv-input" spellcheck="false"></textarea>
+      </details>
+
+      <div style="margin-top: 0.85rem; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+        <button class="primary" id="run-btn">Run Rust Backtest (Live WASM)</button>
+        <span id="run-meta" style="font-family: var(--mono); font-size: 0.82rem; color: var(--muted);"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Performance Metrics &amp; Equity Curve vs. Buy &amp; Hold ($10,000 Start)</h2>
+      <div class="kpis" id="kpis"></div>
+      <div class="chart-wrap">
+        <div class="legend">
+          <span><span class="dot" style="background: #38bdf8;"></span>quant-rs Strategy Equity</span>
+          <span><span class="dot" style="background: #8b9bb4;"></span>Buy &amp; Hold Benchmark</span>
+          <span id="range-label" style="color: var(--muted); margin-left: auto;"></span>
+        </div>
+        <svg id="equity-svg" viewBox="0 0 920 280" style="width: 100%; height: auto; display: block;"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>3. Exported GRPO / LoRA Trajectories (JSONL for MLX / TRL)</span>
+        <button id="copy-btn">Copy JSONL</button>
+      </h2>
+      <pre class="jsonl" id="traj-out">Waiting for WASM…</pre>
+    </div>
+
+    <footer>
+      <div>
+        Source: <a href="https://github.com/meerlinconrad-ops/quant-rs" target="_blank" rel="noreferrer">github.com/meerlinconrad-ops/quant-rs</a>
+        • <a href="https://meerlinconrad-ops.github.io/agent-audit/" target="_blank" rel="noreferrer">agent-audit</a>
+        • <a href="https://meerlinconrad-ops.github.io/verified-dns-rs/" target="_blank" rel="noreferrer">verified-dns-rs</a>
+        • <a href="https://meerlinconrad-ops.github.io/verified-asn1-rs/" target="_blank" rel="noreferrer">verified-asn1-rs</a>
+      </div>
+      <div>Built with Zero-Dependency Pure Rust + WebAssembly (0 JS dependencies)</div>
+    </footer>
+  </div>
+
+  <script>
+    function genSeries(kind) {
+      const rows = ["open_time_ms,open,high,low,close,volume"];
+      let p = 60000;
+      const start = 1730000000000;
+      for (let i = 0; i < 360; i++) {
+        let delta = 0;
+        let lowExtra = 0.004;
+        if (kind === "bull") {
+          delta = Math.sin(i / 7) * 420 + (i % 5 === 0 ? -380 : 185);
+        } else if (kind === "crash") {
+          if (i < 130) delta = (i % 2 === 0 ? 320 : -140);
+          else if (i < 165) { delta = -920; lowExtra = 0.045; }
+          else if (i < 240) delta = Math.sin(i / 6) * 350 - 90;
+          else delta = (i % 3 === 0 ? -240 : 260);
+        } else {
+          delta = Math.sin(i / 3.5) * 620 + (i % 2 === 0 ? 110 : -115);
+        }
+        const open = p;
+        p = Math.max(12000, p + delta);
+        const close = p;
+        const high = Math.max(open, close) * (1 + 0.004);
+        const low = Math.min(open, close) * (1 - lowExtra);
+        const vol = (120 + (i % 17) * 14).toFixed(2);
+        rows.push(`${start + i * 3600000},${open.toFixed(2)},${high.toFixed(2)},${low.toFixed(2)},${close.toFixed(2)},${vol}`);
+      }
+      return rows.join("\n");
+    }
+
+    const DATASETS = {
+      bull: genSeries("bull"),
+      crash: genSeries("crash"),
+      chop: genSeries("chop"),
+    };
+
+    let wasm = null;
+
+    function renderChart(eq, bh) {
+      const svg = document.getElementById("equity-svg");
+      const W = 920, H = 280, padL = 62, padR = 16, padT = 16, padB = 26;
+      const all = eq.concat(bh);
+      let minV = Math.min(...all);
+      let maxV = Math.max(...all);
+      if (Math.abs(maxV - minV) < 1) { minV -= 50; maxV += 50; }
+      const range = maxV - minV;
+      minV -= range * 0.06;
+      maxV += range * 0.06;
+
+      document.getElementById("range-label").textContent =
+        `Range: $${minV.toFixed(0)} – $${maxV.toFixed(0)}`;
+
+      const toX = (i, n) => padL + (i / Math.max(1, n - 1)) * (W - padL - padR);
+      const toY = (v) => padT + (1 - (v - minV) / (maxV - minV)) * (H - padT - padB);
+      const poly = (arr) => arr.map((v, i) => `${toX(i, arr.length).toFixed(1)},${toY(v).toFixed(1)}`).join(" ");
+
+      let grid = "";
+      for (let k = 0; k <= 4; k++) {
+        const v = minV + (k / 4) * (maxV - minV);
+        const y = toY(v).toFixed(1);
+        grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1f293d" stroke-dasharray="3 3" />`;
+        grid += `<text x="${padL - 8}" y="${Number(y) + 4}" fill="#8b9bb4" font-size="11" font-family="monospace" text-anchor="end">$${v.toFixed(0)}</text>`;
+      }
+
+      svg.innerHTML = `
+        ${grid}
+        <polyline fill="none" stroke="#8b9bb4" stroke-width="1.8" stroke-dasharray="5 4" points="${poly(bh)}" />
+        <polyline fill="none" stroke="#38bdf8" stroke-width="2.6" points="${poly(eq)}" />
+      `;
+    }
+
+    function runBacktest() {
+      if (!wasm) return;
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+
+      const csvBytes = enc.encode(document.getElementById("csv-input").value).slice(0, wasm.max_input_len());
+      new Uint8Array(wasm.memory.buffer).set(csvBytes, wasm.input_ptr());
+
+      const strat = Number(document.getElementById("strategy").value);
+      const reg = Number(document.getElementById("regime").value);
+      const fast = Number(document.getElementById("fast").value) || 9;
+      const slow = Number(document.getElementById("slow").value) || 21;
+      const macro = Number(document.getElementById("macro").value) || 60;
+      const sl = (Number(document.getElementById("stoploss").value) || 3) / 100;
+      const fee = Number(document.getElementById("fee").value) || 10;
+      const slip = Number(document.getElementById("slip").value) || 5;
+
+      const t0 = performance.now();
+      const outLen = wasm.run_backtest_wasm(csvBytes.length, strat, fast, slow, macro, reg, fee, slip, sl);
+      const dt = (performance.now() - t0).toFixed(2);
+
+      if (outLen < 0) {
+        document.getElementById("run-meta").textContent = "Invalid CSV or empty candle series.";
+        return;
+      }
+
+      const raw = dec.decode(new Uint8Array(wasm.memory.buffer, wasm.output_ptr(), outLen));
+      const data = JSON.parse(raw);
+      const r = data.report;
+
+      document.getElementById("run-meta").textContent =
+        `Evaluated ${data.candles} bars in ${dt} ms (0 unsafe blocks)`;
+
+      const retClass = r.total_return_pct >= 0 ? "pos" : "neg";
+      const bhClass = data.buy_hold_return_pct >= 0 ? "pos" : "neg";
+      const cards = [
+        ["Final Equity", `$${r.final_equity.toFixed(2)}`, retClass],
+        ["Strategy Return", `${r.total_return_pct >= 0 ? "+" : ""}${r.total_return_pct.toFixed(2)}%`, retClass],
+        ["Buy & Hold Return", `${data.buy_hold_return_pct >= 0 ? "+" : ""}${data.buy_hold_return_pct.toFixed(2)}%`, bhClass],
+        ["Sharpe (Ann.)", r.sharpe_ratio.toFixed(2), ""],
+        ["Max Drawdown", `${r.max_drawdown_pct.toFixed(2)}%`, "neg"],
+        ["Trades / Win Rate", `${r.total_trades} (${r.win_rate_pct.toFixed(1)}%)`, ""],
+        ["Stop-Loss Exits", `${r.stop_loss_exits}`, ""],
+        ["Fees Paid", `$${r.total_fees_paid.toFixed(2)}`, ""],
+      ];
+      document.getElementById("kpis").innerHTML = cards
+        .map(([lbl, val, cls]) => `<div class="kpi"><div class="kpi-label">${lbl}</div><div class="kpi-val ${cls}">${val}</div></div>`)
+        .join("");
+
+      renderChart(data.equity_curve, data.buy_hold_curve);
+
+      const jsonl = data.trajectories.length
+        ? data.trajectories.map((t) => JSON.stringify(t)).join("\n")
+        : "# No closed trades for current parameters / RiskOff regime.";
+      document.getElementById("traj-out").textContent = jsonl;
+    }
+
+    document.querySelectorAll(".presets button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".presets button").forEach((b) => b.classList.remove("active-preset"));
+        btn.classList.add("active-preset");
+        document.getElementById("csv-input").value = DATASETS[btn.dataset.dataset];
+        runBacktest();
+      });
+    });
+
+    ["strategy", "regime", "fast", "slow", "macro", "stoploss", "fee", "slip"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", runBacktest);
+    });
+    document.getElementById("run-btn").addEventListener("click", runBacktest);
+    document.getElementById("copy-btn").addEventListener("click", () => {
+      navigator.clipboard?.writeText(document.getElementById("traj-out").textContent);
+    });
+
+    document.getElementById("csv-input").value = DATASETS.bull;
+
+    WebAssembly.instantiateStreaming(fetch("./quant_rs.wasm"), {})
+      .catch(() => fetch("./quant_rs.wasm").then((r) => r.arrayBuffer()).then((b) => WebAssembly.instantiate(b, {})))
+      .then(({ instance }) => {
+        wasm = instance.exports;
+        const status = document.getElementById("wasm-status");
+        status.textContent = "WASM Ready (quant_rs.wasm)";
+        status.style.color = "#4ade80";
+        runBacktest();
+      })
+      .catch((err) => {
+        document.getElementById("wasm-status").textContent = "WASM Load Error";
+        document.getElementById("traj-out").textContent = String(err);
+      });
+  </script>
+</body>
+</html>

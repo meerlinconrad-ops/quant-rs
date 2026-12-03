@@ -456,6 +456,17 @@ pub fn run_backtest<T: Trigger>(
     cfg: RiskConfig,
     regime: Regime,
 ) -> (BacktestReport, Vec<TrajectoryRecord>) {
+    let (report, trajectories, _curve) = run_backtest_with_curve(candles, trigger, cfg, regime);
+    (report, trajectories)
+}
+
+/// Runs a deterministic backtest and also returns the per-bar mark-to-market equity curve.
+pub fn run_backtest_with_curve<T: Trigger>(
+    candles: &[Candle],
+    trigger: &mut T,
+    cfg: RiskConfig,
+    regime: Regime,
+) -> (BacktestReport, Vec<TrajectoryRecord>, Vec<f64>) {
     let fee_rate = cfg.fee_bps / 10_000.0;
     let slip_rate = cfg.slippage_bps / 10_000.0;
 
@@ -469,6 +480,7 @@ pub fn run_backtest<T: Trigger>(
     let mut max_dd: f64 = 0.0;
     let mut prev_equity = cfg.initial_cash;
     let mut bar_returns: Vec<f64> = Vec::with_capacity(candles.len());
+    let mut equity_curve: Vec<f64> = Vec::with_capacity(candles.len());
 
     let mut total_trades = 0usize;
     let mut winning_trades = 0usize;
@@ -545,6 +557,7 @@ pub fn run_backtest<T: Trigger>(
 
         // 3. Mark-to-market equity & drawdown
         let equity = cash + qty * c.close;
+        equity_curve.push(equity);
         if equity > peak_equity {
             peak_equity = equity;
         }
@@ -607,6 +620,7 @@ pub fn run_backtest<T: Trigger>(
             stop_loss_exits,
         },
         trajectories,
+        equity_curve,
     )
 }
 
@@ -625,6 +639,45 @@ fn compute_sharpe(returns: &[f64], periods_per_year: f64) -> f64 {
     }
 }
 
+fn parse_candle_line(line: &str, line_num: usize) -> Result<Option<Candle>, String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with("open_time") || trimmed.starts_with('#') {
+        return Ok(None);
+    }
+    let cols: Vec<&str> = trimmed.split(',').collect();
+    if cols.len() < 6 {
+        return Err(format!("Line {line_num}: expected 6 CSV columns"));
+    }
+    let parse_f = |s: &str, name: &str| {
+        s.trim()
+            .parse::<f64>()
+            .map_err(|_| format!("Line {line_num}: invalid {name}"))
+    };
+    let open_time_ms = cols[0]
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| format!("Line {line_num}: invalid timestamp"))?;
+    Ok(Some(Candle {
+        open_time_ms,
+        open: parse_f(cols[1], "open")?,
+        high: parse_f(cols[2], "high")?,
+        low: parse_f(cols[3], "low")?,
+        close: parse_f(cols[4], "close")?,
+        volume: parse_f(cols[5], "volume")?,
+    }))
+}
+
+/// Parses OHLCV candles from an in-memory CSV string (`open_time_ms,open,high,low,close,volume`).
+pub fn parse_candles_csv_str(content: &str) -> Result<Vec<Candle>, String> {
+    let mut out = Vec::new();
+    for (idx, line) in content.lines().enumerate() {
+        if let Some(c) = parse_candle_line(line, idx + 1)? {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
 /// Loads OHLCV candles from a CSV file (`open_time_ms,open,high,low,close,volume`).
 pub fn load_candles_csv(path: &Path) -> Result<Vec<Candle>, String> {
     let file = File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
@@ -632,31 +685,9 @@ pub fn load_candles_csv(path: &Path) -> Result<Vec<Candle>, String> {
     let mut out = Vec::new();
     for (idx, line_res) in reader.lines().enumerate() {
         let line = line_res.map_err(|e| format!("Read error at line {}: {e}", idx + 1))?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("open_time") || trimmed.starts_with('#') {
-            continue;
+        if let Some(c) = parse_candle_line(&line, idx + 1)? {
+            out.push(c);
         }
-        let cols: Vec<&str> = trimmed.split(',').collect();
-        if cols.len() < 6 {
-            return Err(format!("Line {}: expected 6 CSV columns", idx + 1));
-        }
-        let parse_f = |s: &str, name: &str| {
-            s.trim()
-                .parse::<f64>()
-                .map_err(|_| format!("Line {}: invalid {name}", idx + 1))
-        };
-        let open_time_ms = cols[0]
-            .trim()
-            .parse::<u64>()
-            .map_err(|_| format!("Line {}: invalid timestamp", idx + 1))?;
-        out.push(Candle {
-            open_time_ms,
-            open: parse_f(cols[1], "open")?,
-            high: parse_f(cols[2], "high")?,
-            low: parse_f(cols[3], "low")?,
-            close: parse_f(cols[4], "close")?,
-            volume: parse_f(cols[5], "volume")?,
-        });
     }
     Ok(out)
 }
@@ -729,5 +760,22 @@ mod tests {
         let (rep, _) = run_backtest(&candles, &mut trig, RiskConfig::default(), Regime::Bullish);
         assert!(rep.stop_loss_exits >= 1);
         assert!(rep.max_drawdown_pct < 12.0);
+    }
+
+    #[test]
+    fn parses_in_memory_csv_and_emits_equity_curve() {
+        let csv = "open_time_ms,open,high,low,close,volume\n\
+                   1000,100.0,105.0,99.0,104.0,10.0\n\
+                   2000,104.0,108.0,103.0,107.0,12.0\n";
+        let parsed = parse_candles_csv_str(csv).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].open_time_ms, 1000);
+
+        let candles = synthetic_uptrend();
+        let mut trig = EmaRsiTrigger::new(9, 21);
+        let (rep, _trajs, curve) =
+            run_backtest_with_curve(&candles, &mut trig, RiskConfig::default(), Regime::Bullish);
+        assert_eq!(curve.len(), candles.len());
+        assert!(rep.final_equity > 0.0);
     }
 }

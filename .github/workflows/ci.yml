@@ -19,3 +19,16 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo doc --no-deps
       - run: python3 -m py_compile scripts/binance_bridge.py
+
+  wasm-verify:
+    name: WebAssembly Playground Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wasm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo build --release --target wasm32-unknown-unknown

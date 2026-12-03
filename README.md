@@ -1,11 +1,20 @@
 # 📈 `quant-rs` — Deterministic Rust `Strategy → Trigger → Action` Backtester + Binance Testnet & Local-AI Regime Bridge
 
 [![CI](https://github.com/meerlinconrad-ops/quant-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/meerlinconrad-ops/quant-rs/actions/workflows/ci.yml)
+[![Live WASM Playground](https://img.shields.io/badge/Live_Demo-WASM_Backtester-38bdf8.svg)](https://meerlinconrad-ops.github.io/quant-rs/)
 [![Rust](https://img.shields.io/badge/Rust-forbid(unsafe__code)-orange.svg)](https://www.rust-lang.org/)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0_(Pure_std)-brightgreen.svg)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Institutional `Strategy → Trigger → Action` backtesting architecture in zero-dependency `#![forbid(unsafe_code)]` Rust — with realistic Binance taker fees, slippage, intrabar hard stop-losses, local-LLM macro regime filtering, and GRPO/LoRA trajectory export.**
+> **Institutional `Strategy → Trigger → Action` backtesting architecture in zero-dependency `#![forbid(unsafe_code)]` Rust — with realistic Binance taker fees, slippage, intrabar hard stop-losses, local-LLM macro regime filtering, GRPO/LoRA trajectory export, and a [Live Rust-to-WASM Browser Backtester](https://meerlinconrad-ops.github.io/quant-rs/).**
+
+---
+
+## 🌐 Live Browser Backtester (100% Client-Side Rust → WASM)
+
+Run `EmaRsiTrigger` and `TrendFilteredTrigger` directly in your browser with interactive stop-loss, fee, slippage, and LLM-regime controls, SVG Equity Curve vs. Buy & Hold, and live GRPO/LoRA JSONL export:
+
+👉 **[Launch `quant-rs` Live WASM Backtester](https://meerlinconrad-ops.github.io/quant-rs/)**
 
 ---
 

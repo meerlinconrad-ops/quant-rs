@@ -32,3 +32,14 @@ python3 scripts/paper_trader.py status
 cp .env.example .env
 python3 scripts/binance_bridge.py testnet-account
 ```
+
+## Key Guarantees & Testing
+
+- **Zero External Rust Dependencies (`#![forbid(unsafe_code)]`):** Deterministic execution using only the Rust standard library.
+- **No Look-Ahead Bias:** Sequential bar-by-bar evaluation with intrabar hard stop-loss enforcement.
+- **GRPO / LoRA Trajectory Export:** Emits fee- and slippage-adjusted `(state, action, reward_pct)` JSONL records for local Apple Silicon MLX / GRPO post-training.
+
+```bash
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
